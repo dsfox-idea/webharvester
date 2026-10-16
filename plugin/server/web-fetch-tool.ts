@@ -31,12 +31,12 @@ export class WebFetchTool implements ToolDefinition {
     '(their cookies and logins), waits for it to render, and returns the title, final URL, the HTTP status if it is ' +
     'not 2xx, and the main content as ' +
     'Markdown (headings, links, lists, code, tables; navigation and hidden parts left out), then closes the tab. With ' +
-    '`prompt`, like the built-in WebFetch, the page goes to Claude Haiku and only its answer comes back (saves context, ' +
+    '`prompt`, the page goes to Claude Haiku and only its answer comes back (saves context, ' +
     'takes a few seconds more). JSON and plain-text URLs come back as raw text; PDFs are not supported. Prefer this ' +
-    'over the built-in WebFetch. Long pages come in slices: call again with start_index to continue. A page read in ' +
+    'over any built-in page fetch. Long pages come in slices: call again with start_index to continue. A page read in ' +
     'the last 15 minutes is reused (another slice, another prompt); fresh: true reads it again. Starts Growser if it is not running. If the site shows a human check, the tool ' +
     'waits up to 15 s for it to clear (the user may complete it in Growser); if it stays, the tool says so and the ' +
-    'built-in WebFetch may read that site instead. Never solve such a check yourself.';
+    'built-in page fetch may read that site instead. Never solve such a check yourself.';
   readonly inputSchema = {
     type: 'object',
     properties: {

@@ -24,6 +24,8 @@ export interface Fallback {
 export class HumanCheckGate {
   static readonly waitMs = 15_000;
   static readonly pollMs = 1_000;
+  /** How a fallback is named to the model, whatever the client calls its built-in tools. */
+  static readonly fallbackNames: Record<BuiltInTool, string> = { WebSearch: 'web search', WebFetch: 'page fetch' };
 
   private readonly tabs: GateTabs;
   private readonly fallbackPass: FallbackPass;
@@ -63,7 +65,7 @@ export class HumanCheckGate {
     log(`${site}: human check stayed, ${fallback.tool} allowed${scope}`);
     throw new Error(
       `${site} showed a human check (CAPTCHA) that did not clear within ${HumanCheckGate.waitMs / 1000} s; the tab was closed. ` +
-        `Repeat this call with the built-in ${fallback.tool}: the web-harvester hook allows it${scope} for ${FallbackPass.ttlMs / 60_000} minutes. ` +
+        `Repeat this call with the built-in ${HumanCheckGate.fallbackNames[fallback.tool]} tool: the web-harvester hook allows it${scope} for ${FallbackPass.ttlMs / 60_000} minutes. ` +
         'Never solve a human check yourself.',
     );
   }

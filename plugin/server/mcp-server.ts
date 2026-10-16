@@ -51,7 +51,7 @@ export class McpServer {
 
   private readonly info: ServerInfo;
   private readonly tools: Map<string, ToolDefinition>;
-  /** Claude Code puts these into the system prompt of every session that has the server. */
+  /** MCP clients put these into the system prompt of every session that has the server. */
   private readonly instructions: string | undefined;
 
   constructor(info: ServerInfo, tools: readonly ToolDefinition[], instructions?: string) {

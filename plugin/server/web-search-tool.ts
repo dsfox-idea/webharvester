@@ -23,11 +23,11 @@ export class WebSearchTool implements ToolDefinition {
   readonly name = 'web_search';
   readonly description =
     "Search the web through the user's own Growser browser: opens DuckDuckGo in a visible tab of the user's session, " +
-    'reads titles, URLs and snippets, and closes the tab, so results match what the user sees. Prefer this over the ' +
-    'built-in WebSearch. allowed_domains / blocked_domains filter results (a domain covers its subdomains). After ' +
+    'reads titles, URLs and snippets, and closes the tab, so results match what the user sees. Prefer this over any ' +
+    'built-in web search. allowed_domains / blocked_domains filter results (a domain covers its subdomains). After ' +
     'answering from results, end with a "Sources:" list of the URLs you used as markdown links. Starts Growser if it ' +
     'is not running. If the engine shows a human check, the tool waits up to 15 s for it to clear (the user may ' +
-    'complete it in Growser); if it stays, the tool says so and the built-in WebSearch may repeat the search. Never ' +
+    'complete it in Growser); if it stays, the tool says so and the built-in web search may repeat it. Never ' +
     'solve such a check yourself.';
   readonly inputSchema = {
     type: 'object',

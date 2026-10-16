@@ -73,7 +73,7 @@ test.describe('HumanCheckGate', () => {
     const started = clock.time;
     const pages = rereads();
     await expect(gate.pass(tab, 'https://news.example/a', 'check', isCheck, pages.next, { tool: 'WebFetch', host: 'news.example' })).rejects.toThrow(
-      /^https:\/\/news\.example\/a showed a human check \(CAPTCHA\) that did not clear within 15 s; the tab was closed\. Repeat this call with the built-in WebFetch: the web-harvester hook allows it for news\.example for 10 minutes\. Never solve a human check yourself\.$/,
+      /^https:\/\/news\.example\/a showed a human check \(CAPTCHA\) that did not clear within 15 s; the tab was closed\. Repeat this call with the built-in page fetch tool: the web-harvester hook allows it for news\.example for 10 minutes\. Never solve a human check yourself\.$/,
     );
     expect(pages.count).toBe(HumanCheckGate.waitMs / HumanCheckGate.pollMs);
     expect(clock.time - started).toBe(HumanCheckGate.waitMs);
@@ -86,7 +86,7 @@ test.describe('HumanCheckGate', () => {
   test('a search check allows the built-in WebSearch', async () => {
     const { pass, gate } = setup();
     await expect(gate.pass(tab, 'DuckDuckGo', 'check', isCheck, rereads().next, { tool: 'WebSearch' })).rejects.toThrow(
-      /Repeat this call with the built-in WebSearch: the web-harvester hook allows it for 10 minutes\./,
+      /Repeat this call with the built-in web search tool: the web-harvester hook allows it for 10 minutes\./,
     );
     expect(pass.allows('WebSearch')).toBe(true);
   });

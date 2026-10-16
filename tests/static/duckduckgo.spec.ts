@@ -157,7 +157,7 @@ test.describe('DuckDuckGoSearch', () => {
   test('a human check that stays closes the tab, fails without parsing and lets the built-in WebSearch run', async () => {
     const tabs = new FakeTabs(challengePage);
     const { pass, search } = quickSearch(tabs);
-    await expect(search.search('q', 5)).rejects.toThrow(/^DuckDuckGo showed a human check .* Repeat this call with the built-in WebSearch/);
+    await expect(search.search('q', 5)).rejects.toThrow(/^DuckDuckGo showed a human check .* Repeat this call with the built-in web search tool/);
     expect(tabs.calls.slice(0, 2)).toEqual([`load ${DuckDuckGoSearch.url('q')}`, 'reveal 7']);
     expect(tabs.calls.at(-1)).toBe('close 7 back to 2');
     expect(pass.allows('WebSearch')).toBe(true);

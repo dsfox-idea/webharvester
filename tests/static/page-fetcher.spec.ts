@@ -122,7 +122,7 @@ test.describe('PageFetcher', () => {
   test('a human check that stays closes the tab and lets the built-in WebFetch read the host', async () => {
     const tabs = new FakeTabs(challenge);
     const { pass, fetcher } = quickFetcher(tabs);
-    await expect(fetcher.fetch('https://News.Example/a')).rejects.toThrow(/did not clear within 15 s; the tab was closed\. Repeat this call with the built-in WebFetch: .* for news\.example /);
+    await expect(fetcher.fetch('https://News.Example/a')).rejects.toThrow(/did not clear within 15 s; the tab was closed\. Repeat this call with the built-in page fetch tool: .* for news\.example /);
     expect(tabs.calls.slice(0, 3)).toEqual(['open https://News.Example/a', 'read 9 snapshot [5000]', 'reveal 9']);
     expect(tabs.calls.at(-1)).toBe('close 9 back to 2');
     expect(pass.allows('WebFetch', 'news.example')).toBe(true);

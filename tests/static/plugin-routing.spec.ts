@@ -45,9 +45,9 @@ test.describe('routing the web through Growser', () => {
   test('the growser server offers both tools and tells every session to use them', async () => {
     const { instructions, tools } = await startServer();
     expect(tools).toEqual(['web_search', 'web_fetch']);
-    expect(instructions).toContain(searchTool);
-    expect(instructions).toContain(fetchTool);
-    expect(instructions).toMatch(/WebSearch and WebFetch are blocked/);
+    expect(instructions).toMatch(/call this server's web_search tool.*its web_fetch tool/);
+    expect(instructions).toMatch(/built-in web search and page fetch tools of the client are blocked/);
+    expect(instructions).not.toMatch(/mcp__|ToolSearch|Claude|WebSearch|WebFetch/);
     expect(instructions).toMatch(/human check .* did not clear within 15 s, repeat that call with the built-in tool/);
     expect(instructions).toMatch(/never solve a human check yourself/i);
   });

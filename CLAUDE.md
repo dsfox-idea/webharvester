@@ -7,8 +7,6 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
 
 - The permission list lives only in `catalog/permissions.json`, generated from
   Chromium sources by `npm run sync-catalog`; then `npm run build-manifest`.
-  Never edit `extension/manifest.json` by hand (a static test compares it to
-  the builder output).
 - `catalog/non-working.json` is measured, not predicted: full manifest
   (`build-manifest -- --full`) -> live run in the target browser ->
   `mark-non-working` -> `build-manifest`. The shipped manifest excludes it and
@@ -37,7 +35,7 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
   `instructions` (put into every session's system prompt) and enforced by
   `plugin/hooks/` (PreToolUse denies `WebSearch` and `WebFetch` unless a
   `FallbackPass` grant, written after a human check that did not clear in
-  15 s, covers the call); `tests/static/plugin-routing.spec.ts` guards both.
+  15 s, covers the call).
 - Code run in the page (`plugin/server/page-scripts.ts`) is serialised by
   `executeScript` from its own source: keep each function self-contained.
   `npm run test:page` runs it in Playwright's bundled Chromium (no extension,
@@ -63,16 +61,17 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
 | Rule | Enforcer |
 | --- | --- |
 | A change under `plugin/` comes with a new `version` in `plugin/.claude-plugin/plugin.json`: installs from GitHub are cached by it | test: `tests/static/plugin-version.spec.ts` |
+| Never edit `extension/manifest.json` by hand: it is `npm run build-manifest` output | test: `tests/static/manifest.spec.ts` |
+| Sessions reach the web only through `web_search` / `web_fetch` (server `instructions` and `plugin/hooks/`) | test: `tests/static/plugin-routing.spec.ts` |
+| `web_fetch` reads open and closed shadow DOM | test: `tests/page/page-scripts.spec.ts` |
+| Page prompts go to `claude -p --safe-mode --model haiku --tools ""` | test: `tests/static/page-digest.spec.ts` |
+| Probes call Chrome APIs on their owner object ("Illegal invocation" when detached) | architecture: `chromeCall(owner, method, ...args)` in `extension/probes/chrome-call.js` |
 
 ## Lessons
 
 - Do not infer the release channel from Info.plist: Brave-based browsers map
   it their own way and any non-official build is Channel::UNKNOWN. The channel
   is measured in the browser (`src/channel-probe.ts`).
-
-- Chrome API methods on `ChromeSetting`, `ContentSetting`, `StorageArea` must
-  be called on their owner object; detached calls throw "Illegal invocation".
-  `extension/probes/chrome-call.js` takes `(owner, method, ...args)`.
 - Code inside `page.evaluate()` runs in the browser: helpers from the Node
   module scope are not available there; inline them.
 - Chromium reports manifest warnings via `chrome.developerPrivate` only in
@@ -110,20 +109,11 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
 - Do not ask the user through MCP elicitation: the accept/decline dialog stops
   the session and worked badly in practice (removed in 0.7.0). A human check
   gets 15 s, then the call falls back to the built-in tool.
-- The built-in `WebFetch` summarises with `claude-haiku-4-5`. `claude -p
-  --safe-mode --model haiku --tools "" --system-prompt ...` gives the same
-  model with the user's sign-in and about 6x fewer tokens than the default
-  prompt; `--bare` would need `ANTHROPIC_API_KEY`.
 - On Windows `claude` on PATH is an npm `.cmd` shim that `spawn` cannot run
   without a shell. Claude Code 2.1.280 sets `CLAUDE_CODE_EXECPATH` only in its
   Bash tool's shell: MCP servers, the PowerShell tool and `claude.exe` itself
   lack it (read from each process's environment block). Check a variable in
   the process that uses it, never in the Bash tool.
-- `innerText` leaves out shadow DOM content; walk the flat tree
-  (`shadowRoot`, `slot.assignedNodes`) to read web components. A closed
-  root is reachable only through `chrome.dom.openOrClosedShadowRoot`, which
-  `executeScript` code has (isolated world, `"dom"` feature context
-  `content_script`) and a page or Playwright's `page.evaluate` has not.
 - A session resumed with `--continue` after a restart runs the new server
   code but still shows the old MCP tool descriptions (seen with 0.7.2); a
   fresh session (`claude -p` will do) gets the new ones.

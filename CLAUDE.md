@@ -47,17 +47,22 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
   Growser: run it after changing the server or page scripts, since static and
   page tests inject what only the real process shows (CLI path, DNS, the
   extension's isolated world).
-- Any change under `plugin/` needs a version bump in both
-  `plugin/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`:
-  installs from GitHub are cached by `version`, and `claude plugin update`
-  compares only `version`. `package.json` is the extension's version; leave
-  it alone. This machine's marketplace is this clone (a directory source):
-  Claude Code runs the plugin straight from `plugin/` here (the server
+- The plugin version lives only in `plugin/.claude-plugin/plugin.json` (it
+  overrides the marketplace entry's, so that has none). `package.json` is the
+  extension's version; leave it alone. This machine's marketplace is this
+  clone (a directory source): Claude Code runs the plugin straight from
+  `plugin/` here (the server
   process is `node A:/dev/webharvester/plugin/server/main.ts`), so even
   uncommitted edits reach new sessions after a restart.
 - Growser bundles the extension from a DEPS pin (growser#212): edits to
   `extension/` reach Growser only after the pin moves, so the MCP server must
   work with the extension code already shipped.
+
+## Rule → enforcer
+
+| Rule | Enforcer |
+| --- | --- |
+| A change under `plugin/` comes with a new `version` in `plugin/.claude-plugin/plugin.json`: installs from GitHub are cached by it | test: `tests/static/plugin-version.spec.ts` |
 
 ## Lessons
 

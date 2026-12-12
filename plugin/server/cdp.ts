@@ -11,24 +11,33 @@ interface CdpMessage {
   error?: { code: number; message: string };
 }
 
-/** One DevTools protocol WebSocket: calls are matched to replies by id and time out one by one. */
+/**
+ * One DevTools protocol WebSocket: calls are matched to replies by id and time
+ * out one by one. A browser connection carries many targets at once, each
+ * behind the sessionId that Target.attachToTarget returned (flat mode).
+ */
 export class CdpConnection {
   private readonly socket: WebSocket;
   private readonly pending = new Map<number, PendingCall>();
   private nextId = 1;
+  private open = true;
 
   private constructor(socket: WebSocket) {
     this.socket = socket;
     socket.addEventListener('message', (event) => this.receive(String(event.data)));
-    socket.addEventListener('close', () => this.failAll(new Error('DevTools connection closed')));
+    socket.addEventListener('close', () => {
+      this.open = false;
+      this.failAll(new Error('DevTools connection closed'));
+    });
   }
 
+  /** Resolves once the socket is open; in approval mode that is when the user allows it. */
   static open(url: string, timeoutMs = 5_000): Promise<CdpConnection> {
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(url);
       const timer = setTimeout(() => {
         socket.close();
-        reject(new Error(`DevTools connection to ${url} timed out after ${timeoutMs} ms`));
+        reject(new Error(`DevTools connection to ${url} was not accepted within ${timeoutMs} ms`));
       }, timeoutMs);
       socket.addEventListener(
         'open',
@@ -42,14 +51,18 @@ export class CdpConnection {
         'error',
         () => {
           clearTimeout(timer);
-          reject(new Error(`DevTools connection to ${url} failed`));
+          reject(new Error(`DevTools connection to ${url} was refused`));
         },
         { once: true },
       );
     });
   }
 
-  send<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  send<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000, sessionId?: string): Promise<T> {
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -57,8 +70,14 @@ export class CdpConnection {
         reject(new Error(`${method} timed out after ${timeoutMs} ms`));
       }, timeoutMs);
       this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, timer });
-      this.socket.send(JSON.stringify({ id, method, params }));
+      this.socket.send(JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params }));
     });
+  }
+
+  /** Attaches to a target and returns the session its calls go through. */
+  async attach(targetId: string): Promise<CdpSession> {
+    const { sessionId } = await this.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+    return new CdpSession(this, sessionId);
   }
 
   close(): void {
@@ -82,5 +101,25 @@ export class CdpConnection {
       call.reject(error);
     }
     this.pending.clear();
+  }
+}
+
+/** One attached target on a browser connection. */
+export class CdpSession {
+  private readonly connection: CdpConnection;
+  readonly sessionId: string;
+
+  constructor(connection: CdpConnection, sessionId: string) {
+    this.connection = connection;
+    this.sessionId = sessionId;
+  }
+
+  send<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
+    return this.connection.send<T>(method, params, timeoutMs, this.sessionId);
+  }
+
+  async detach(): Promise<void> {
+    if (!this.connection.isOpen) return;
+    await this.connection.send('Target.detachFromTarget', { sessionId: this.sessionId }).catch(() => undefined);
   }
 }

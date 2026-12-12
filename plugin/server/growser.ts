@@ -1,7 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstatSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { promisify } from 'node:util';
+import { CdpConnection, type CdpSession } from './cdp.ts';
 import { log } from './log.ts';
 
 const execFileAsync = promisify(execFile);
@@ -16,81 +17,199 @@ export interface CdpTarget {
   id: string;
   type: string;
   url: string;
-  webSocketDebuggerUrl: string;
 }
 
-/** The DevTools HTTP endpoint of a running Growser (default http://127.0.0.1:9222, or GROWSER_CDP_URL). */
-export class GrowserEndpoint {
-  static readonly defaultUrl = 'http://127.0.0.1:9222';
+/**
+ * Growser's default user data directory. With remote debugging switched on in
+ * chrome://inspect, Growser writes the port it listens on to DevToolsActivePort
+ * there. The directory names come from the fork: Growser/User Data under
+ * LOCALAPPDATA (install_static), Growser under Application Support
+ * (brave_main_delegate.cc), growser under the XDG config home
+ * (chrome_paths_linux.cc).
+ */
+export class GrowserProfile {
+  static readonly portFileName = 'DevToolsActivePort';
+  static readonly defaultPort = 9222;
 
-  readonly baseUrl: string;
+  readonly directory: string;
 
-  constructor(baseUrl: string = GrowserEndpoint.defaultUrl) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+  constructor(directory: string) {
+    this.directory = directory;
   }
 
-  static fromEnv(env: NodeJS.ProcessEnv): GrowserEndpoint {
-    return new GrowserEndpoint(env.GROWSER_CDP_URL || GrowserEndpoint.defaultUrl);
-  }
-
-  get port(): number {
-    const url = new URL(this.baseUrl);
-    return Number(url.port || (url.protocol === 'https:' ? 443 : 80));
-  }
-
-  get isLocal(): boolean {
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(this.baseUrl).hostname);
-  }
-
-  /** The "Browser" line of /json/version, or undefined when nothing answers. */
-  async version(): Promise<string | undefined> {
-    try {
-      const response = await fetch(`${this.baseUrl}/json/version`, { signal: AbortSignal.timeout(2_000) });
-      if (!response.ok) return undefined;
-      return ((await response.json()) as { Browser: string }).Browser;
-    } catch {
-      return undefined;
+  static defaultFor(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): GrowserProfile {
+    switch (platform) {
+      case 'win32':
+        return new GrowserProfile(win32.join(env.LOCALAPPDATA ?? '', 'Growser', 'User Data'));
+      case 'darwin':
+        return new GrowserProfile(posix.join(env.HOME ?? '', 'Library', 'Application Support', 'Growser'));
+      default:
+        return new GrowserProfile(posix.join(env.XDG_CONFIG_HOME || posix.join(env.HOME ?? '', '.config'), 'growser'));
     }
   }
 
-  async targets(): Promise<CdpTarget[]> {
-    return (await this.request('/json/list')) as CdpTarget[];
+  get portFile(): string {
+    return (this.directory.includes('\\') ? win32 : posix).join(this.directory, GrowserProfile.portFileName);
   }
 
-  /** Opens a tab; Chromium accepts /json/new only as PUT. */
-  async newTab(url = 'about:blank'): Promise<CdpTarget> {
-    return (await this.request(`/json/new?${url}`, 'PUT')) as CdpTarget;
-  }
-
-  async closeTarget(id: string): Promise<void> {
-    await this.request(`/json/close/${id}`, 'GET', false);
-  }
-
-  private async request(path: string, method = 'GET', json = true): Promise<unknown> {
-    const response = await fetch(`${this.baseUrl}${path}`, { method, signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) throw new Error(`${method} ${this.baseUrl}${path} answered ${response.status}`);
-    return json ? response.json() : response.text();
+  /** The first line of DevToolsActivePort, or 9222 as Chromium itself falls back to. */
+  port(): number {
+    try {
+      const port = Number(readFileSync(this.portFile, 'utf8').split('\n')[0].trim());
+      return Number.isInteger(port) && port > 0 && port < 65536 ? port : GrowserProfile.defaultPort;
+    } catch {
+      return GrowserProfile.defaultPort;
+    }
   }
 }
 
 /**
- * Starts Growser with the bundled extension and the DevTools port, but only
- * when Growser is not running at all: Chromium hands the arguments of a second
- * launch to the running process and silently drops the flags.
+ * Where Growser's DevTools socket is. By default, the main profile through the
+ * approval mode of chrome://inspect: the browser asks the user to allow every
+ * connection. GROWSER_CDP_URL names a DevTools HTTP endpoint instead, for a
+ * Growser started with --remote-debugging-port on its own --user-data-dir.
+ */
+export class GrowserEndpoint {
+  private readonly profile?: GrowserProfile;
+  private readonly url?: string;
+
+  private constructor(profile?: GrowserProfile, url?: string) {
+    this.profile = profile;
+    this.url = url?.replace(/\/+$/, '');
+  }
+
+  static approval(profile: GrowserProfile): GrowserEndpoint {
+    return new GrowserEndpoint(profile);
+  }
+
+  static url(baseUrl: string): GrowserEndpoint {
+    return new GrowserEndpoint(undefined, baseUrl);
+  }
+
+  static fromEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): GrowserEndpoint {
+    return env.GROWSER_CDP_URL ? GrowserEndpoint.url(env.GROWSER_CDP_URL) : GrowserEndpoint.approval(GrowserProfile.defaultFor(env, platform));
+  }
+
+  get needsApproval(): boolean {
+    return this.profile !== undefined;
+  }
+
+  get httpBase(): string {
+    return this.url ?? `http://127.0.0.1:${this.profile!.port()}`;
+  }
+
+  get description(): string {
+    return this.url ?? `${this.httpBase} (port from ${this.profile!.portFile})`;
+  }
+
+  get isLocal(): boolean {
+    return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(this.httpBase).hostname);
+  }
+
+  /** Whether a DevTools server answers at all; in approval mode it answers HTTP with 404. */
+  async listening(): Promise<boolean> {
+    try {
+      await fetch(`${this.httpBase}/json/version`, { signal: AbortSignal.timeout(2_000) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The browser target's socket; approval mode accepts it without the browser guid (devtools_http_handler.cc). */
+  async socketUrl(): Promise<string> {
+    if (this.profile) return `${this.httpBase.replace(/^http/, 'ws')}/devtools/browser`;
+    const response = await fetch(`${this.httpBase}/json/version`, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) throw new Error(`GET ${this.httpBase}/json/version answered ${response.status}`);
+    return ((await response.json()) as { webSocketDebuggerUrl: string }).webSocketDebuggerUrl;
+  }
+}
+
+/**
+ * One browser connection for the server's lifetime. In approval mode each new
+ * connection asks the user, so it is opened once and reopened only after it
+ * closed. Targets are reached through Target.* on it, not over HTTP.
+ */
+export class GrowserBrowser {
+  static readonly approvalTimeoutMs = 60_000;
+
+  readonly endpoint: GrowserEndpoint;
+  private connection?: CdpConnection;
+  private connecting?: Promise<CdpConnection>;
+
+  constructor(endpoint: GrowserEndpoint) {
+    this.endpoint = endpoint;
+  }
+
+  get isConnected(): boolean {
+    return this.connection?.isOpen ?? false;
+  }
+
+  connect(): Promise<CdpConnection> {
+    if (this.connection?.isOpen) return Promise.resolve(this.connection);
+    this.connecting ??= this.open().finally(() => (this.connecting = undefined));
+    return this.connecting;
+  }
+
+  /** The browser's product line, e.g. "Chrome/159.0.8154.59". */
+  async version(): Promise<string> {
+    return (await (await this.connect()).send<{ product: string }>('Browser.getVersion')).product;
+  }
+
+  async targets(): Promise<CdpTarget[]> {
+    const { targetInfos } = await (await this.connect()).send<{ targetInfos: { targetId: string; type: string; url: string }[] }>(
+      'Target.getTargets',
+    );
+    return targetInfos.map((info) => ({ id: info.targetId, type: info.type, url: info.url }));
+  }
+
+  async newTab(url = 'about:blank'): Promise<CdpTarget> {
+    const { targetId } = await (await this.connect()).send<{ targetId: string }>('Target.createTarget', { url });
+    return { id: targetId, type: 'page', url };
+  }
+
+  async closeTarget(id: string): Promise<void> {
+    await (await this.connect()).send('Target.closeTarget', { targetId: id });
+  }
+
+  async attach(id: string): Promise<CdpSession> {
+    return (await this.connect()).attach(id);
+  }
+
+  close(): void {
+    this.connection?.close();
+  }
+
+  private async open(): Promise<CdpConnection> {
+    const url = await this.endpoint.socketUrl();
+    if (this.endpoint.needsApproval) log(`asking Growser to allow a DevTools connection at ${url}`);
+    this.connection = await CdpConnection.open(url, this.endpoint.needsApproval ? GrowserBrowser.approvalTimeoutMs : 5_000);
+    return this.connection;
+  }
+}
+
+/**
+ * Starts Growser with the bundled extension when it is not running, and gets
+ * the browser connection. The main profile accepts DevTools only through the
+ * approval mode (brave-core#95), so no debugging switch is passed.
  */
 export class GrowserLauncher implements BrowserGate {
-  private readonly endpoint: GrowserEndpoint;
+  static readonly enableHint =
+    'Turn it on once in Growser: open chrome://inspect/#remote-debugging and check "Allow remote debugging for this browser instance". ' +
+    'Growser then asks you to allow each connection.';
+
+  private readonly browser: GrowserBrowser;
   private readonly env: NodeJS.ProcessEnv;
   private readonly platform: NodeJS.Platform;
 
-  constructor(endpoint: GrowserEndpoint, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
-    this.endpoint = endpoint;
+  constructor(browser: GrowserBrowser, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
+    this.browser = browser;
     this.env = env;
     this.platform = platform;
   }
 
   get arguments(): string[] {
-    return ['--enable-webharvester', `--remote-debugging-port=${this.endpoint.port}`];
+    return ['--enable-webharvester'];
   }
 
   /** Binary locations to try: GROWSER_PATH first, then where the Store, the installer or setup.sh put Growser. */
@@ -148,24 +267,33 @@ export class GrowserLauncher implements BrowserGate {
     }
   }
 
-  /** Makes sure the DevTools endpoint answers, starting Growser if it is not running. Returns the browser line. */
+  /** Makes sure the browser connection is open, starting Growser if it is not running. Returns the browser line. */
   async ensureReady(timeoutMs = 30_000): Promise<string> {
-    const answering = await this.endpoint.version();
-    if (answering) return answering;
-    const flags = this.arguments.join(' ');
-    if (!this.endpoint.isLocal) throw new Error(`Nothing answers at ${this.endpoint.baseUrl}; start Growser there with ${flags}`);
-    if (await this.isRunning()) {
+    if (this.browser.isConnected) return this.browser.version();
+    const endpoint = this.browser.endpoint;
+    if (!(await endpoint.listening())) {
+      if (!endpoint.needsApproval || !endpoint.isLocal) {
+        throw new Error(`Nothing answers at ${endpoint.description}; start Growser there with --remote-debugging-port and its own --user-data-dir`);
+      }
+      if (await this.isRunning()) throw new Error(`Growser is running, but remote debugging is off. ${GrowserLauncher.enableHint}`);
+      const binary = this.findBinary();
+      if (!binary) throw new Error(`Growser not found (tried ${this.candidates().join(', ')}); install it or set GROWSER_PATH`);
+      await this.launch(binary, timeoutMs);
+    }
+    try {
+      const version = await this.browser.version();
+      log(`Growser answers: ${version}`);
+      return version;
+    } catch (error) {
+      if (!endpoint.needsApproval) throw error;
       throw new Error(
-        `Growser is running without the DevTools port ${this.endpoint.port}. Close every Growser window and retry: ` +
-          `web_search then starts it with ${flags}.`,
+        `Growser did not allow the DevTools connection: it was declined, or not answered within ${GrowserBrowser.approvalTimeoutMs / 1000} s. ` +
+          'Retry to be asked again.',
       );
     }
-    const binary = this.findBinary();
-    if (!binary) throw new Error(`Growser not found (tried ${this.candidates().join(', ')}); install it or set GROWSER_PATH`);
-    return this.launch(binary, timeoutMs);
   }
 
-  private async launch(binary: string, timeoutMs: number): Promise<string> {
+  protected async launch(binary: string, timeoutMs: number): Promise<void> {
     log(`launching ${binary} ${this.arguments.join(' ')}`);
     let spawnError: Error | undefined;
     const child = spawn(binary, this.arguments, { detached: true, stdio: 'ignore' });
@@ -175,12 +303,8 @@ export class GrowserLauncher implements BrowserGate {
     while (Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       if (spawnError) throw new Error(`Could not start ${binary}: ${spawnError.message}`);
-      const version = await this.endpoint.version();
-      if (version) {
-        log(`Growser answers: ${version}`);
-        return version;
-      }
+      if (await this.browser.endpoint.listening()) return;
     }
-    throw new Error(`Started ${binary}, but ${this.endpoint.baseUrl} did not answer within ${timeoutMs} ms`);
+    throw new Error(`Started ${binary}, but remote debugging is off. ${GrowserLauncher.enableHint}`);
   }
 }

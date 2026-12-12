@@ -22,8 +22,8 @@ Claude Code plugin) is the capability reference so Claude knows which one to use
 - **On its own (manual).** Load `extension/` into any Chromium browser
   (chrome://extensions -> Developer mode -> Load unpacked) and install the
   skill/plugin separately. Launching with `--load-extension=extension` also
-  works, except in Google Chrome 137+ (which ignores the flag) and in a
-  profile with Enhanced Safe Browsing on. Works anywhere, but you wire the
+  works, except in Google Chrome 137+ (which ignores the flag), on Growser's
+  main profile, and in a profile with Enhanced Safe Browsing on. Works anywhere, but you wire the
   pieces up yourself.
 - **With Growser (default, automatic).** [Growser](https://growser.org) ships
   this extension bundled and turns it on with a single launch argument,
@@ -116,9 +116,15 @@ URLs and snippets from the page, closes the tab and gives focus back to the
 tab that was active before. Windows does not let Growser take the foreground
 from another app, so keep the Growser window in view to watch.
 
-- Growser must run with `--enable-webharvester --remote-debugging-port=9222`.
-  If Growser is not running at all, the tool starts it that way; a Growser
-  already running without the port is left alone and the tool says to close it.
+- Growser must run with `--enable-webharvester` and with remote debugging
+  switched on once in chrome://inspect/#remote-debugging ("Allow remote
+  debugging for this browser instance"). The tool connects through that
+  approval mode: Growser asks the user to allow the connection, and the tool
+  keeps it open for the server's lifetime, so the user is asked again only
+  after it closed. Growser's main profile refuses `--remote-debugging-port`
+  (brave-core#95). If Growser is not running at all, the tool starts it with
+  `--enable-webharvester`; if remote debugging is off, the tool says how to
+  turn it on.
 - The bundled extension's MV3 service worker sleeps after ~30 s idle; the
   server wakes it through the DevTools protocol (`ServiceWorker.startWorker`)
   and then uses its `tabs` and `scripting` permissions.
@@ -135,8 +141,9 @@ from another app, so keep the Growser window in view to watch.
   `WebSearch` and `WebFetch` except under such a fallback grant. Disable the
   plugin to get them back.
 - Needs Node 22.18+ (it runs `plugin/server/main.ts` with built-in type
-  stripping) and nothing else. `GROWSER_CDP_URL` overrides the endpoint,
-  `GROWSER_PATH` the browser binary.
+  stripping) and nothing else. `GROWSER_CDP_URL` names a DevTools endpoint
+  instead, for a Growser started with `--remote-debugging-port` on its own
+  `--user-data-dir` (no approval there); `GROWSER_PATH` names the browser binary.
 
 ## Commands
 

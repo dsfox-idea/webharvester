@@ -71,13 +71,11 @@ function Install-Growser {
 
 function New-Launcher {
   param([string]$Exe)
-  $ext = Join-Path $Repo 'extension'
   $launcher = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Growser (webharvester).cmd'
   @"
 @echo off
 rem Starts Growser with the bundled webharvester extension enabled.
 rem Close any running Growser first: a second instance on the same profile ignores the flag.
-rem On a Growser build without the bundled extension, use --load-extension="$ext" instead.
 start "" "$Exe" --enable-webharvester %*
 "@ | Set-Content -Encoding ASCII $launcher
   Log "Launcher written: $launcher"

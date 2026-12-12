@@ -1,4 +1,4 @@
-import { GrowserEndpoint } from '../../plugin/server/growser.ts';
+import { GrowserBrowser, GrowserEndpoint } from '../../plugin/server/growser.ts';
 import { expect, test } from './fixtures.ts';
 
 test.describe('growser MCP server through Growser', () => {
@@ -73,7 +73,8 @@ test.describe('growser MCP server through Growser', () => {
   });
 
   test('leaves no tab of its own open', async ({ site }) => {
-    const targets = await GrowserEndpoint.fromEnv(process.env).targets();
+    const browser = new GrowserBrowser(GrowserEndpoint.fromEnv(process.env));
+    const targets = await browser.targets().finally(() => browser.close());
     expect(targets.filter((target) => target.url.startsWith(site.baseUrl)).map((target) => target.url)).toEqual([]);
   });
 });

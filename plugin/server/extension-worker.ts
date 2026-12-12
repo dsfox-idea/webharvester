@@ -1,5 +1,4 @@
-import { CdpConnection } from './cdp.ts';
-import type { CdpTarget, GrowserEndpoint } from './growser.ts';
+import type { CdpTarget, GrowserBrowser } from './growser.ts';
 import { log } from './log.ts';
 
 interface EvaluateReply {
@@ -14,7 +13,7 @@ export interface ScriptRunner {
 
 /**
  * The service worker of the webharvester extension bundled in Growser. An MV3
- * worker stops after ~30 s idle and its target leaves /json/list;
+ * worker stops after ~30 s idle and its target disappears;
  * ServiceWorker.startWorker, sent through any page target, starts it again
  * without side effects (no tab, no extension code change).
  */
@@ -23,10 +22,10 @@ export class ExtensionWorker implements ScriptRunner {
   static readonly webharvesterId = 'epejhconcffjigpklgfljmdfbmhodacj';
 
   readonly extensionId: string;
-  private readonly endpoint: GrowserEndpoint;
+  private readonly browser: GrowserBrowser;
 
-  constructor(endpoint: GrowserEndpoint, extensionId: string = ExtensionWorker.webharvesterId) {
-    this.endpoint = endpoint;
+  constructor(browser: GrowserBrowser, extensionId: string = ExtensionWorker.webharvesterId) {
+    this.browser = browser;
     this.extensionId = extensionId;
   }
 
@@ -35,7 +34,7 @@ export class ExtensionWorker implements ScriptRunner {
   }
 
   async target(): Promise<CdpTarget | undefined> {
-    return (await this.endpoint.targets()).find((target) => target.type === 'service_worker' && target.url.startsWith(this.scopeUrl));
+    return (await this.browser.targets()).find((target) => target.type === 'service_worker' && target.url.startsWith(this.scopeUrl));
   }
 
   async wake(timeoutMs = 5_000): Promise<CdpTarget> {
@@ -43,14 +42,14 @@ export class ExtensionWorker implements ScriptRunner {
     if (running) return running;
     const started = Date.now();
     const worker = await this.withPageTarget(async (page) => {
-      const cdp = await CdpConnection.open(page.webSocketDebuggerUrl);
+      const session = await this.browser.attach(page.id);
       try {
-        await cdp.send('ServiceWorker.enable');
-        await cdp.send('ServiceWorker.startWorker', { scopeURL: this.scopeUrl });
+        await session.send('ServiceWorker.enable');
+        await session.send('ServiceWorker.startWorker', { scopeURL: this.scopeUrl });
         return await this.waitForTarget(started + timeoutMs);
       } finally {
-        await cdp.send('ServiceWorker.disable').catch(() => undefined);
-        cdp.close();
+        await session.send('ServiceWorker.disable').catch(() => undefined);
+        await session.detach();
       }
     });
     if (!worker) {
@@ -62,13 +61,13 @@ export class ExtensionWorker implements ScriptRunner {
 
   async evaluate<T>(expression: string, timeoutMs = 30_000): Promise<T> {
     const worker = await this.wake();
-    const cdp = await CdpConnection.open(worker.webSocketDebuggerUrl);
+    const session = await this.browser.attach(worker.id);
     try {
-      const reply = await cdp.send<EvaluateReply>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
+      const reply = await session.send<EvaluateReply>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
       if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description ?? reply.exceptionDetails.text);
       return reply.result?.value as T;
     } finally {
-      cdp.close();
+      await session.detach();
     }
   }
 
@@ -83,14 +82,14 @@ export class ExtensionWorker implements ScriptRunner {
 
   /** Runs `action` on an open tab, or on a temporary blank one when the browser has none. */
   private async withPageTarget<T>(action: (page: CdpTarget) => Promise<T>): Promise<T> {
-    const existing = (await this.endpoint.targets()).find((target) => target.type === 'page');
+    const existing = (await this.browser.targets()).find((target) => target.type === 'page');
     if (existing) return action(existing);
     log('no open tab to reach the ServiceWorker domain; using a temporary blank tab');
-    const blank = await this.endpoint.newTab();
+    const blank = await this.browser.newTab();
     try {
       return await action(blank);
     } finally {
-      await this.endpoint.closeTarget(blank.id);
+      await this.browser.closeTarget(blank.id);
     }
   }
 }

@@ -57,17 +57,15 @@ install_growser_mac() {
 }
 
 make_launcher_mac() {
-  local bin ext launcher
+  local bin launcher
   bin="$(growser_binary)"
-  ext="${REPO}/extension"
   launcher="${HOME}/Applications/Growser (webharvester).command"
   mkdir -p "${HOME}/Applications"
   cat > "${launcher}" <<LAUNCH
 #!/usr/bin/env bash
 # Starts Growser with the bundled webharvester extension enabled. Quit any
 # running Growser first: a second instance on the same profile will not apply
-# the flag (single-instance). On a Growser build that does not yet bundle the
-# extension, replace --enable-webharvester with --load-extension="${ext}".
+# the flag (single-instance).
 exec "${bin}" --enable-webharvester "\$@"
 LAUNCH
   chmod +x "${launcher}"
@@ -76,14 +74,12 @@ LAUNCH
 }
 
 make_launcher_linux() {
-  local ext launcher bin
-  ext="${REPO}/extension"
+  local launcher bin
   bin="$(command -v growser || command -v growser-browser || true)"
   [ -n "${bin}" ] || { warn "Growser binary not found on PATH; skipping launcher"; return 0; }
   launcher="${REPO}/growser-webharvester.sh"
   cat > "${launcher}" <<LAUNCH
 #!/usr/bin/env bash
-# On a Growser build without the bundled extension, use --load-extension="${ext}".
 exec "${bin}" --enable-webharvester "\$@"
 LAUNCH
   chmod +x "${launcher}"

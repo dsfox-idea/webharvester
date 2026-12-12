@@ -77,11 +77,17 @@ Playwright tests. Design spec: `docs/superpowers/specs/`. Usage: `README.md`.
 - Chromium reports manifest warnings via `chrome.developerPrivate` only in
   developer mode, and as `manifestErrors` (error console) rather than
   `installWarnings` once developer mode is on.
-- The extension's MV3 worker stops after ~30 s idle and leaves `/json/list`.
+- The extension's MV3 worker stops after ~30 s idle and leaves the target list.
   `ServiceWorker.enable` + `ServiceWorker.startWorker({scopeURL:
   'chrome-extension://<id>/'})` on any page target wakes it in milliseconds.
-- `--remote-debugging-port` on the default profile is refused only under
-  `GOOGLE_CHROME_BRANDING` (`remote_debugging_server.cc`); Growser allows it.
+- Growser's main profile refuses `--remote-debugging-port` and `-pipe` and
+  ignores `--load-extension` (brave-core#95; upstream applies the port check
+  only under `GOOGLE_CHROME_BRANDING`). The server connects through the
+  approval mode of chrome://inspect: port from `DevToolsActivePort` in the
+  user data directory, socket `/devtools/browser` without the guid, HTTP
+  `/json/*` answers 404 there, so targets go through `Target.*` on the one
+  browser connection (`attachToTarget` with `flatten`). Every new connection
+  asks the user: open it once and keep it.
 - DuckDuckGo answers a `fetch` from the extension worker with a human check
   (HTTP 202, "bots use DuckDuckGo too"); the same query in a real tab gets
   results. Never solve or work around such a check: leave it to the user.

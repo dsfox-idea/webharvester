@@ -37,8 +37,8 @@ two ways:
 - **Standalone, manual.** Load the extension into any Chromium browser:
   chrome://extensions -> Developer mode -> Load unpacked. Install this
   skill/plugin separately. Launching with `--load-extension=<path>` also
-  works, except in Google Chrome 137+ (which ignores the flag) and with
-  Enhanced Safe Browsing on; an extension loaded that way does not persist
+  works, except in Google Chrome 137+ (which ignores the flag), on Growser's
+  main profile, and with Enhanced Safe Browsing on; an extension loaded that way does not persist
   across restarts, so keep launching with the flag.
 - **With Growser (default).** [Growser](https://growser.org) is the default
   browser of the webharvester tool (Windows, macOS, Linux). It

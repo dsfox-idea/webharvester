@@ -29,7 +29,8 @@ browser. The measuring extension they describe runs two ways:
 
 - **Standalone (manual).** Load the extension into any Chromium browser with
   chrome://extensions -> Developer mode -> Load unpacked (`--load-extension`
-  also works, except in Google Chrome 137+ and with Enhanced Safe Browsing on).
+  also works, except in Google Chrome 137+, on Growser's main profile and with
+  Enhanced Safe Browsing on).
 - **With Growser (default).** [Growser](https://growser.org) is the default
   browser of the webharvester tool (Windows, macOS, Linux). It ships the
   extension bundled and turns it on with `--enable-webharvester`, so no
@@ -53,8 +54,10 @@ only Claude Haiku's answer about it (as the built-in `WebFetch` does). A human
 check gets 15 s to clear (by itself or by the user in Growser); if it stays,
 the tab is closed and the call is repeated with the built-in tool. The tools
 never answer a check.
-Growser has to run with `--enable-webharvester --remote-debugging-port=9222`;
-when it is not running, the tool starts it with those flags. While the plugin
+Growser has to run with `--enable-webharvester` and with remote debugging
+switched on once in chrome://inspect/#remote-debugging; the tool connects
+through that approval mode, so Growser asks you to allow the connection. When
+Growser is not running, the tool starts it with `--enable-webharvester`. While the plugin
 is enabled, a PreToolUse hook denies the built-in `WebSearch` and `WebFetch`
 and points sessions to `web_search` and `web_fetch`, except for 10 minutes
 after a human check that did not clear (for that search or site). See the
